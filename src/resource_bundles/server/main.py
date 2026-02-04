@@ -5,6 +5,10 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from resource_bundles.server.auth.database import UserDatabase
+from resource_bundles.server.auth.routes import router as auth_router
+from resource_bundles.server.auth.routes import set_auth_service
+from resource_bundles.server.auth.service import AuthService
 from resource_bundles.server.config import Settings
 from resource_bundles.server.routes import blobs, bundles
 from resource_bundles.shared.exceptions import (
@@ -23,6 +27,13 @@ logger = structlog.get_logger()
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     settings = Settings()
     logger.info("server.starting", storage_path=str(settings.storage_path))
+
+    # Initialize authentication
+    user_db = UserDatabase(settings.db_path)
+    auth_service = AuthService(user_db, settings.secret_key)
+    set_auth_service(auth_service)
+    logger.info("auth.initialized", db_path=str(settings.db_path))
+
     yield
     logger.info("server.shutdown")
 
@@ -35,6 +46,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.include_router(auth_router)
     app.include_router(blobs.router)
     app.include_router(bundles.router)
 
