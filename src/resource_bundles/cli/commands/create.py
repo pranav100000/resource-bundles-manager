@@ -1,11 +1,9 @@
-import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from humanize import naturalsize
-from rich.console import Console
 from rich.progress import (
     BarColumn,
     Progress,
@@ -15,11 +13,9 @@ from rich.progress import (
 
 from resource_bundles.cli.client import BundleClient
 from resource_bundles.cli.config import get_server_url
+from resource_bundles.cli.console import async_command, console
 from resource_bundles.cli.file_collector import CollectedFile, FileCollector
-from resource_bundles.shared.exceptions import ClientError
 from resource_bundles.shared.models import CreateBundleRequest, CreateBundleResponse
-
-console = Console()
 
 
 @dataclass
@@ -30,7 +26,8 @@ class UploadPlan:
     upload_size: int
 
 
-def create(
+@async_command
+async def create(
     paths: Annotated[
         list[Path],
         typer.Argument(
@@ -48,14 +45,21 @@ def create(
         ),
     ] = None,
 ) -> None:
-    try:
-        asyncio.run(_create_async(paths, server))
-    except ClientError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(1)
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Cancelled[/yellow]")
-        raise typer.Exit(130) from None
+    server_url = server or get_server_url()
+    collector = FileCollector()
+
+    collected = _collect_files(paths)
+
+    async with BundleClient(server_url) as client:
+        plan = await _plan_uploads(client, collected)
+        await _upload_files(client, plan)
+
+        with console.status("[bold blue]Creating bundle..."):
+            file_entries = collector.to_file_entries(collected)
+            request = CreateBundleRequest(files=file_entries)
+            result = await client.create_bundle(request)
+
+    _print_success(result)
 
 
 def _collect_files(paths: list[Path]) -> list[CollectedFile]:
@@ -136,19 +140,3 @@ def _print_success(result: CreateBundleResponse) -> None:
     console.print(f"  Total size: {naturalsize(result.total_size)}")
 
 
-async def _create_async(paths: list[Path], server: str | None) -> None:
-    server_url = server or get_server_url()
-    collector = FileCollector()
-
-    collected = _collect_files(paths)
-
-    async with BundleClient(server_url) as client:
-        plan = await _plan_uploads(client, collected)
-        await _upload_files(client, plan)
-
-        with console.status("[bold blue]Creating bundle..."):
-            file_entries = collector.to_file_entries(collected)
-            request = CreateBundleRequest(files=file_entries)
-            result = await client.create_bundle(request)
-
-    _print_success(result)
