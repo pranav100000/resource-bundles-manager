@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from resource_bundles.server.dependencies import get_storage
 from resource_bundles.server.main import create_app
+from resource_bundles.server.storage.base import StorageBackend
 from resource_bundles.server.storage.filesystem import LocalFilesystemStorage
 from resource_bundles.shared.exceptions import (
     BlobNotFoundError,
@@ -21,7 +22,7 @@ from resource_bundles.shared.exceptions import (
 from resource_bundles.shared.models import Bundle, BundleSummary, FileEntry
 
 
-class InMemoryStorage:
+class InMemoryStorage(StorageBackend):
     def __init__(self):
         self.blobs: dict[str, bytes] = {}
         self.bundles: dict[str, Bundle] = {}
