@@ -18,6 +18,26 @@ from resource_bundles.shared.models import ErrorResponse
 
 logger = structlog.get_logger()
 
+# Exception type to HTTP status code mapping
+_EXCEPTION_STATUS_CODES: dict[type[ResourceBundleError], int] = {
+    BlobNotFoundError: 404,
+    BundleNotFoundError: 404,
+    HashMismatchError: 400,
+    MissingBlobsError: 400,
+}
+
+
+def _create_error_response(exc: ResourceBundleError, status_code: int) -> JSONResponse:
+    """Create a JSON error response from a ResourceBundleError."""
+    return JSONResponse(
+        status_code=status_code,
+        content=ErrorResponse(
+            detail=str(exc),
+            code=exc.code,
+            context=exc.context,
+        ).model_dump(),
+    )
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
@@ -25,6 +45,33 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("server.starting", storage_path=str(settings.storage_path))
     yield
     logger.info("server.shutdown")
+
+
+def _register_exception_handlers(app: FastAPI) -> None:
+    """Register all exception handlers for the application."""
+
+    for exc_type, status_code in _EXCEPTION_STATUS_CODES.items():
+
+        def make_handler(code: int):
+            async def handler(_request: Request, exc: ResourceBundleError) -> JSONResponse:
+                return _create_error_response(exc, code)
+
+            return handler
+
+        app.add_exception_handler(exc_type, make_handler(status_code))
+
+    # Generic handler for any unhandled ResourceBundleError
+    @app.exception_handler(ResourceBundleError)
+    async def handle_resource_bundle_error(
+        _request: Request, exc: ResourceBundleError
+    ) -> JSONResponse:
+        logger.error(
+            "unhandled_error",
+            error=str(exc),
+            code=exc.code,
+            context=exc.context,
+        )
+        return _create_error_response(exc, 500)
 
 
 def create_app() -> FastAPI:
@@ -37,77 +84,7 @@ def create_app() -> FastAPI:
 
     app.include_router(blobs.router)
     app.include_router(bundles.router)
-
-    @app.exception_handler(BlobNotFoundError)
-    async def handle_blob_not_found(
-        _request: Request, exc: BlobNotFoundError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
-
-    @app.exception_handler(BundleNotFoundError)
-    async def handle_bundle_not_found(
-        _request: Request, exc: BundleNotFoundError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
-
-    @app.exception_handler(HashMismatchError)
-    async def handle_hash_mismatch(
-        _request: Request, exc: HashMismatchError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=400,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
-
-    @app.exception_handler(MissingBlobsError)
-    async def handle_missing_blobs(
-        _request: Request, exc: MissingBlobsError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=400,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
-
-    @app.exception_handler(ResourceBundleError)
-    async def handle_resource_bundle_error(
-        _request: Request, exc: ResourceBundleError
-    ) -> JSONResponse:
-        logger.error(
-            "unhandled_error",
-            error=str(exc),
-            code=exc.code,
-            context=exc.context,
-        )
-        return JSONResponse(
-            status_code=500,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
+    _register_exception_handlers(app)
 
     return app
 

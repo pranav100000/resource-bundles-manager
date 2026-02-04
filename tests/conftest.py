@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from resource_bundles.server.dependencies import get_storage
 from resource_bundles.server.main import create_app
-from resource_bundles.server.storage.filesystem import LocalFilesystemStorage
+from resource_bundles.server.storage import LocalFilesystemStorage, StorageBackend
 from resource_bundles.shared.exceptions import (
     BlobNotFoundError,
     BundleNotFoundError,
@@ -21,35 +21,35 @@ from resource_bundles.shared.exceptions import (
 from resource_bundles.shared.models import Bundle, BundleSummary, FileEntry
 
 
-class InMemoryStorage:
+class InMemoryStorage(StorageBackend):
     def __init__(self):
         self.blobs: dict[str, bytes] = {}
         self.bundles: dict[str, Bundle] = {}
 
-    def blob_exists(self, hash: str) -> bool:
-        return hash in self.blobs
+    def blob_exists(self, hash_value: str) -> bool:
+        return hash_value in self.blobs
 
     def check_blobs(self, hashes: list[str]) -> dict[str, bool]:
         return {h: h in self.blobs for h in hashes}
 
-    def store_blob(self, hash: str, content: BinaryIO) -> int:
-        if hash in self.blobs:
-            return len(self.blobs[hash])
+    def store_blob(self, hash_value: str, content: BinaryIO) -> int:
+        if hash_value in self.blobs:
+            return len(self.blobs[hash_value])
 
         data = content.read()
         actual_hash = hashlib.sha256(data).hexdigest()
 
-        if actual_hash != hash:
-            raise HashMismatchError(expected=hash, actual=actual_hash)
+        if actual_hash != hash_value:
+            raise HashMismatchError(expected=hash_value, actual=actual_hash)
 
-        self.blobs[hash] = data
+        self.blobs[hash_value] = data
         return len(data)
 
     @contextmanager
-    def read_blob(self, hash: str) -> Iterator[BinaryIO]:
-        if hash not in self.blobs:
-            raise BlobNotFoundError(hash)
-        yield io.BytesIO(self.blobs[hash])
+    def read_blob(self, hash_value: str) -> Iterator[BinaryIO]:
+        if hash_value not in self.blobs:
+            raise BlobNotFoundError(hash_value)
+        yield io.BytesIO(self.blobs[hash_value])
 
     def store_bundle(self, bundle: Bundle) -> None:
         missing = []
