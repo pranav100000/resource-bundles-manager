@@ -1,6 +1,6 @@
 import asyncio
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import httpx
 
@@ -33,7 +33,7 @@ class BundleClient:
         )
         return self
 
-    async def __aexit__(self, *args) -> None:
+    async def __aexit__(self, *args: Any) -> None:
         if self._client:
             await self._client.aclose()
 
