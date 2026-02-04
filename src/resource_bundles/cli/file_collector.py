@@ -1,3 +1,5 @@
+"""File collection utilities for creating bundles."""
+
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +14,8 @@ logger = structlog.get_logger()
 
 @dataclass
 class CollectedFile:
+    """A file collected for bundling with its metadata."""
+
     absolute_path: Path
     relative_path: str
     hash: str
@@ -19,38 +23,35 @@ class CollectedFile:
 
 
 class FileCollector:
+    """Collects files from paths and computes their hashes."""
+
     def __init__(self, chunk_size: int = CHUNK_SIZE):
         self.chunk_size = chunk_size
 
+    def _collect_file(self, file_path: Path, relative_path: str) -> CollectedFile:
+        """Collect a single file with its hash and metadata."""
+        hash_value, size = compute_hash(file_path, self.chunk_size)
+        return CollectedFile(
+            absolute_path=file_path,
+            relative_path=relative_path,
+            hash=hash_value,
+            size=size,
+        )
+
     def collect(self, paths: list[Path]) -> list[CollectedFile]:
+        """Collect all files from the given paths (files or directories)."""
         collected: list[CollectedFile] = []
 
         for path in paths:
             path = path.resolve()
 
             if path.is_file():
-                hash_value, size = compute_hash(path, self.chunk_size)
-                collected.append(
-                    CollectedFile(
-                        absolute_path=path,
-                        relative_path=path.name,
-                        hash=hash_value,
-                        size=size,
-                    )
-                )
+                collected.append(self._collect_file(path, path.name))
             elif path.is_dir():
                 for file_path in path.rglob("*"):
                     if file_path.is_file():
                         relative = str(file_path.relative_to(path.parent))
-                        hash_value, size = compute_hash(file_path, self.chunk_size)
-                        collected.append(
-                            CollectedFile(
-                                absolute_path=file_path,
-                                relative_path=relative,
-                                hash=hash_value,
-                                size=size,
-                            )
-                        )
+                        collected.append(self._collect_file(file_path, relative))
             else:
                 logger.warning(
                     "path.skipped",
@@ -60,7 +61,9 @@ class FileCollector:
 
         return collected
 
-    def to_file_entries(self, collected: list[CollectedFile]) -> list[FileEntry]:
+    @staticmethod
+    def to_file_entries(collected: list[CollectedFile]) -> list[FileEntry]:
+        """Convert collected files to FileEntry models."""
         return [
             FileEntry(path=f.relative_path, hash=f.hash, size=f.size) for f in collected
         ]

@@ -1,3 +1,5 @@
+"""Pydantic models for API requests and responses."""
+
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -5,12 +7,17 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from resource_bundles.shared.constants import (
-    HASH_LENGTH,
     BUNDLE_ID_LENGTH,
-    MAX_PATH_LENGTH,
+    HASH_LENGTH,
     MAX_HASHES_PER_REQUEST,
+    MAX_PATH_LENGTH,
     is_valid_hash,
 )
+
+
+# =============================================================================
+# File and Bundle Models
+# =============================================================================
 
 
 class FileEntry(BaseModel):
@@ -41,7 +48,21 @@ class Bundle(BundleSummary):
     files: list[FileEntry]
 
 
+# =============================================================================
+# Blob Models
+# =============================================================================
+
+
+class BlobStatus(str, Enum):
+    """Status of a blob upload operation."""
+
+    UPLOADED = "uploaded"
+    EXISTS = "exists"
+
+
 class BlobCheckRequest(BaseModel):
+    """Request to check existence of multiple blobs."""
+
     hashes: list[str] = Field(..., min_length=1, max_length=MAX_HASHES_PER_REQUEST)
 
     @field_validator("hashes")
@@ -54,26 +75,34 @@ class BlobCheckRequest(BaseModel):
 
 
 class BlobCheckResponse(BaseModel):
+    """Response indicating which blobs exist."""
+
     existing: dict[str, bool]
     missing: list[str]
 
 
-class BlobStatus(str, Enum):
-    UPLOADED = "uploaded"
-    EXISTS = "exists"
-
-
 class BlobUploadResponse(BaseModel):
+    """Response after uploading a blob."""
+
     status: BlobStatus
     hash: str
     size: int | None = None
 
 
+# =============================================================================
+# Bundle Request/Response Models
+# =============================================================================
+
+
 class CreateBundleRequest(BaseModel):
+    """Request to create a new bundle."""
+
     files: list[FileEntry] = Field(..., min_length=1)
 
 
 class CreateBundleResponse(BaseModel):
+    """Response after creating a bundle."""
+
     id: str
     file_count: int
     total_size: int
@@ -81,10 +110,19 @@ class CreateBundleResponse(BaseModel):
 
 
 class BundleListResponse(BaseModel):
+    """Response containing a list of bundles."""
+
     bundles: list[BundleSummary]
 
 
+# =============================================================================
+# Error Models
+# =============================================================================
+
+
 class ErrorResponse(BaseModel):
+    """Standard error response format."""
+
     detail: str
     code: str | None = None
     context: dict[str, Any] | None = None

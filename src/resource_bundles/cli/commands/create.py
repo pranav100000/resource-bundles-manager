@@ -1,3 +1,5 @@
+"""Create bundle command."""
+
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
@@ -5,21 +7,13 @@ from typing import Annotated
 
 import typer
 from humanize import naturalsize
-from rich.console import Console
-from rich.progress import (
-    BarColumn,
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-)
+from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn
 
 from resource_bundles.cli.client import BundleClient
 from resource_bundles.cli.config import get_server_url
 from resource_bundles.cli.file_collector import CollectedFile, FileCollector
-from resource_bundles.shared.exceptions import ClientError
+from resource_bundles.cli.utils import console, handle_errors
 from resource_bundles.shared.models import CreateBundleRequest, CreateBundleResponse
-
-console = Console()
 
 
 @dataclass
@@ -30,6 +24,7 @@ class UploadPlan:
     upload_size: int
 
 
+@handle_errors
 def create(
     paths: Annotated[
         list[Path],
@@ -48,14 +43,8 @@ def create(
         ),
     ] = None,
 ) -> None:
-    try:
-        asyncio.run(_create_async(paths, server))
-    except ClientError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(1)
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Cancelled[/yellow]")
-        raise typer.Exit(130) from None
+    """Create a new resource bundle from files or directories."""
+    asyncio.run(_create_async(paths, server))
 
 
 def _collect_files(paths: list[Path]) -> list[CollectedFile]:
