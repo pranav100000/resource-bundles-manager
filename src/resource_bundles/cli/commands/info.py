@@ -1,19 +1,16 @@
-import asyncio
 from typing import Annotated
 
 import typer
 from humanize import naturalsize
-from rich.console import Console
 from rich.table import Table
 
 from resource_bundles.cli.client import BundleClient
+from resource_bundles.cli.commands.base import async_command, console, print_info
 from resource_bundles.cli.config import get_server_url
-from resource_bundles.shared.exceptions import ClientError
-
-console = Console()
 
 
-def info(
+@async_command
+async def info(
     bundle_id: Annotated[
         str,
         typer.Argument(help="Bundle ID to show info for"),
@@ -28,31 +25,20 @@ def info(
         ),
     ] = None,
 ) -> None:
-    try:
-        asyncio.run(_info_async(bundle_id, server))
-    except ClientError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(1)
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Cancelled[/yellow]")
-        raise typer.Exit(130) from None
-
-
-async def _info_async(bundle_id: str, server: str | None) -> None:
     server_url = server or get_server_url()
 
     async with BundleClient(server_url) as client:
         bundle = await client.get_bundle(bundle_id)
 
-    console.print(f"[bold]Bundle:[/bold] {bundle.id}")
-    console.print(
+    print_info(f"[bold]Bundle:[/bold] {bundle.id}")
+    print_info(
         f"[bold]Created:[/bold] {bundle.created_at.strftime('%Y-%m-%d %H:%M:%S UTC')}"
     )
-    console.print(f"[bold]Files:[/bold] {bundle.file_count}")
-    console.print(f"[bold]Total size:[/bold] {naturalsize(bundle.total_size)}")
-    console.print()
+    print_info(f"[bold]Files:[/bold] {bundle.file_count}")
+    print_info(f"[bold]Total size:[/bold] {naturalsize(bundle.total_size)}")
+    print_info("")
 
-    console.print("[bold]Files:[/bold]")
+    print_info("[bold]Files:[/bold]")
     table = Table(show_header=True, header_style="bold", show_lines=False)
     table.add_column("Path", style="cyan")
     table.add_column("Size", justify="right")

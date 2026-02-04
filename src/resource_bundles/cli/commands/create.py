@@ -1,11 +1,9 @@
-import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from humanize import naturalsize
-from rich.console import Console
 from rich.progress import (
     BarColumn,
     Progress,
@@ -14,12 +12,16 @@ from rich.progress import (
 )
 
 from resource_bundles.cli.client import BundleClient
+from resource_bundles.cli.commands.base import (
+    async_command,
+    console,
+    print_info,
+    print_success,
+    print_warning,
+)
 from resource_bundles.cli.config import get_server_url
 from resource_bundles.cli.file_collector import CollectedFile, FileCollector
-from resource_bundles.shared.exceptions import ClientError
 from resource_bundles.shared.models import CreateBundleRequest, CreateBundleResponse
-
-console = Console()
 
 
 @dataclass
@@ -30,7 +32,8 @@ class UploadPlan:
     upload_size: int
 
 
-def create(
+@async_command
+async def create(
     paths: Annotated[
         list[Path],
         typer.Argument(
@@ -48,14 +51,21 @@ def create(
         ),
     ] = None,
 ) -> None:
-    try:
-        asyncio.run(_create_async(paths, server))
-    except ClientError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(1)
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Cancelled[/yellow]")
-        raise typer.Exit(130) from None
+    server_url = server or get_server_url()
+    collector = FileCollector()
+
+    collected = _collect_files(paths)
+
+    async with BundleClient(server_url) as client:
+        plan = await _plan_uploads(client, collected)
+        await _upload_files(client, plan)
+
+        with console.status("[bold blue]Creating bundle..."):
+            file_entries = collector.to_file_entries(collected)
+            request = CreateBundleRequest(files=file_entries)
+            result = await client.create_bundle(request)
+
+    _print_success(result)
 
 
 def _collect_files(paths: list[Path]) -> list[CollectedFile]:
@@ -64,11 +74,11 @@ def _collect_files(paths: list[Path]) -> list[CollectedFile]:
         collected = collector.collect(paths)
 
     if not collected:
-        console.print("[yellow]No files found to bundle[/yellow]")
+        print_warning("No files found to bundle")
         raise typer.Exit(0)
 
     total_size = sum(f.size for f in collected)
-    console.print(f"Found {len(collected)} files ({naturalsize(total_size)} total)")
+    print_info(f"Found {len(collected)} files ({naturalsize(total_size)} total)")
     return collected
 
 
@@ -96,7 +106,7 @@ async def _plan_uploads(
 
 async def _upload_files(client: BundleClient, plan: UploadPlan) -> None:
     if plan.skip_count > 0:
-        console.print(
+        print_info(
             f"Skipping {plan.skip_count} files already uploaded "
             f"({naturalsize(plan.skip_size)})"
         )
@@ -104,7 +114,7 @@ async def _upload_files(client: BundleClient, plan: UploadPlan) -> None:
     if not plan.to_upload:
         return
 
-    console.print(
+    print_info(
         f"Uploading {len(plan.to_upload)} new files "
         f"({naturalsize(plan.upload_size)})..."
     )
@@ -129,26 +139,10 @@ async def _upload_files(client: BundleClient, plan: UploadPlan) -> None:
 
 
 def _print_success(result: CreateBundleResponse) -> None:
-    console.print()
-    console.print("[bold green]Bundle created successfully![/bold green]")
-    console.print(f"  Bundle ID: {result.id}")
-    console.print(f"  Files: {result.file_count}")
-    console.print(f"  Total size: {naturalsize(result.total_size)}")
+    print_info("")
+    print_success("Bundle created successfully!")
+    print_info(f"  Bundle ID: {result.id}")
+    print_info(f"  Files: {result.file_count}")
+    print_info(f"  Total size: {naturalsize(result.total_size)}")
 
 
-async def _create_async(paths: list[Path], server: str | None) -> None:
-    server_url = server or get_server_url()
-    collector = FileCollector()
-
-    collected = _collect_files(paths)
-
-    async with BundleClient(server_url) as client:
-        plan = await _plan_uploads(client, collected)
-        await _upload_files(client, plan)
-
-        with console.status("[bold blue]Creating bundle..."):
-            file_entries = collector.to_file_entries(collected)
-            request = CreateBundleRequest(files=file_entries)
-            result = await client.create_bundle(request)
-
-    _print_success(result)
