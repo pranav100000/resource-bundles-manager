@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Callable, Awaitable
 
 import structlog
 from fastapi import FastAPI, Request
@@ -18,6 +18,26 @@ from resource_bundles.shared.models import ErrorResponse
 
 logger = structlog.get_logger()
 
+# Map exception types to HTTP status codes
+EXCEPTION_STATUS_CODES: dict[type[ResourceBundleError], int] = {
+    BlobNotFoundError: 404,
+    BundleNotFoundError: 404,
+    HashMismatchError: 400,
+    MissingBlobsError: 400,
+}
+
+
+def _create_error_response(exc: ResourceBundleError, status_code: int) -> JSONResponse:
+    """Create a standardized JSON error response from an exception."""
+    return JSONResponse(
+        status_code=status_code,
+        content=ErrorResponse(
+            detail=str(exc),
+            code=exc.code,
+            context=exc.context,
+        ).model_dump(),
+    )
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
@@ -27,69 +47,22 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("server.shutdown")
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(  # pylint: disable=redefined-outer-name
-        title="Resource Bundles API",
-        description="Content-addressable storage for resource bundles",
-        version="0.1.0",
-        lifespan=lifespan,
-    )
+def _register_exception_handlers(app: FastAPI) -> None:
+    """Register all exception handlers for the application."""
 
-    app.include_router(blobs.router)
-    app.include_router(bundles.router)
+    for exc_type, status_code in EXCEPTION_STATUS_CODES.items():
 
-    @app.exception_handler(BlobNotFoundError)
-    async def handle_blob_not_found(
-        _request: Request, exc: BlobNotFoundError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
+        def make_handler(
+            code: int,
+        ) -> Callable[[Request, ResourceBundleError], Awaitable[JSONResponse]]:
+            async def handler(_request: Request, exc: ResourceBundleError) -> JSONResponse:
+                return _create_error_response(exc, code)
 
-    @app.exception_handler(BundleNotFoundError)
-    async def handle_bundle_not_found(
-        _request: Request, exc: BundleNotFoundError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
+            return handler
 
-    @app.exception_handler(HashMismatchError)
-    async def handle_hash_mismatch(
-        _request: Request, exc: HashMismatchError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=400,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
+        app.add_exception_handler(exc_type, make_handler(status_code))
 
-    @app.exception_handler(MissingBlobsError)
-    async def handle_missing_blobs(
-        _request: Request, exc: MissingBlobsError
-    ) -> JSONResponse:
-        return JSONResponse(
-            status_code=400,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
-
+    # Generic handler for any unhandled ResourceBundleError
     @app.exception_handler(ResourceBundleError)
     async def handle_resource_bundle_error(
         _request: Request, exc: ResourceBundleError
@@ -100,14 +73,20 @@ def create_app() -> FastAPI:
             code=exc.code,
             context=exc.context,
         )
-        return JSONResponse(
-            status_code=500,
-            content=ErrorResponse(
-                detail=str(exc),
-                code=exc.code,
-                context=exc.context,
-            ).model_dump(),
-        )
+        return _create_error_response(exc, 500)
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="Resource Bundles API",
+        description="Content-addressable storage for resource bundles",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    app.include_router(blobs.router)
+    app.include_router(bundles.router)
+    _register_exception_handlers(app)
 
     return app
 
