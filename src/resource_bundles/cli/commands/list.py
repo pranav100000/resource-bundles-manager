@@ -1,18 +1,18 @@
+"""List bundles command."""
+
 import asyncio
 from typing import Annotated
 
 import typer
 from humanize import naturalsize
-from rich.console import Console
 from rich.table import Table
 
 from resource_bundles.cli.client import BundleClient
 from resource_bundles.cli.config import get_server_url
-from resource_bundles.shared.exceptions import ClientError
-
-console = Console()
+from resource_bundles.cli.utils import console, handle_errors
 
 
+@handle_errors
 def list_bundles(
     server: Annotated[
         str | None,
@@ -24,14 +24,8 @@ def list_bundles(
         ),
     ] = None,
 ) -> None:
-    try:
-        asyncio.run(_list_async(server))
-    except ClientError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(1)
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Cancelled[/yellow]")
-        raise typer.Exit(130) from None
+    """List all available bundles."""
+    asyncio.run(_list_async(server))
 
 
 async def _list_async(server: str | None) -> None:

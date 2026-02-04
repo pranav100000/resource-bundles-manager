@@ -1,18 +1,18 @@
+"""Bundle info command."""
+
 import asyncio
 from typing import Annotated
 
 import typer
 from humanize import naturalsize
-from rich.console import Console
 from rich.table import Table
 
 from resource_bundles.cli.client import BundleClient
 from resource_bundles.cli.config import get_server_url
-from resource_bundles.shared.exceptions import ClientError
-
-console = Console()
+from resource_bundles.cli.utils import console, handle_errors
 
 
+@handle_errors
 def info(
     bundle_id: Annotated[
         str,
@@ -28,14 +28,8 @@ def info(
         ),
     ] = None,
 ) -> None:
-    try:
-        asyncio.run(_info_async(bundle_id, server))
-    except ClientError as e:
-        console.print(f"[red]Error: {e}[/red]")
-        raise typer.Exit(1)
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Cancelled[/yellow]")
-        raise typer.Exit(130) from None
+    """Show detailed information about a bundle."""
+    asyncio.run(_info_async(bundle_id, server))
 
 
 async def _info_async(bundle_id: str, server: str | None) -> None:
